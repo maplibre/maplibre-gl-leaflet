@@ -82,10 +82,23 @@ var MaplibreGL = L.Layer.extend({
             if (style && style.sources) {
                 return Object.keys(style.sources)
                     .map(function (sourceId) {
-                        var source = map.getSource(sourceId);
-                        return (source && typeof source.attribution === 'string') ? source.attribution.trim() : null;
+                        var source = style.sources[sourceId];
+                        var attribution = source && source.attribution;
+
+                        if (typeof attribution === 'string') {
+                            attribution = attribution.trim();
+                            return attribution || null;
+                        }
+
+                        if (source && Object.prototype.hasOwnProperty.call(source, 'attribution') && attribution !== undefined) {
+                            return null;
+                        }
+
+                        var mapSource = map.getSource && map.getSource(sourceId);
+                        attribution = mapSource && mapSource.attribution;
+                        return typeof attribution === 'string' ? attribution.trim() || null : null;
                     })
-                    .filter(Boolean) // Remove null/undefined values
+                    .filter(Boolean) // Remove null/undefined/empty values
                     .filter(function (attribution, index, attributions) {
                         // Deduplicate identical attributions from multiple sources
                         return attributions.indexOf(attribution) === index;
@@ -166,11 +179,30 @@ var MaplibreGL = L.Layer.extend({
         var _map = this._map;
         var _currentAttribution = this.getAttribution();
         var _getAttribution = this.getAttribution.bind(this);
-        this._glMap.on('load', function () {
-            // Force attribution update
-            if (_map && _map.attributionControl) {
+        var _updateAttribution = function () {
+            if (!_map || !_map.attributionControl) {
+                return;
+            }
+
+            var nextAttribution = _getAttribution();
+            if (nextAttribution === _currentAttribution) {
+                return;
+            }
+
+            if (_currentAttribution) {
                 _map.attributionControl.removeAttribution(_currentAttribution);
-                _map.attributionControl.addAttribution(_getAttribution());
+            }
+            if (nextAttribution) {
+                _map.attributionControl.addAttribution(nextAttribution);
+            }
+
+            _currentAttribution = nextAttribution;
+        };
+
+        this._glMap.on('styledata', _updateAttribution);
+        this._glMap.on('sourcedata', function (e) {
+            if (e && (e.sourceDataType === 'metadata' || !e.sourceDataType)) {
+                _updateAttribution();
             }
         });
 
