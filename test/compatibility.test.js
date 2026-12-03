@@ -57,16 +57,56 @@ test('keeps the existing UMD API and updates MapLibre through jumpTo', function 
 
     var layer = createLayer(loaded.plugin);
     var view;
-    var gl = {
-        jumpTo: function (options) {
-            view = options;
-        }
+    var gl = createGLMap(0, 22);
+    gl.jumpTo = function (options) {
+        view = options;
     };
 
     layer._transformGL(gl);
 
     assert.deepEqual(Array.from(view.center), [7, 46]);
     assert.equal(view.zoom, 8);
+});
+
+function createGLMap(minZoom, maxZoom) {
+    var canvas = { style: {} };
+    return {
+        jumpTo: function () {},
+        getCanvas: function () {
+            return canvas;
+        },
+        getMinZoom: function () {
+            return minZoom;
+        },
+        getMaxZoom: function () {
+            return maxZoom;
+        }
+    };
+}
+
+test('hides the GL canvas while the Leaflet zoom is outside the GL map zoom range', function () {
+    var layer = createLayer(loadPlugin().plugin);
+    var leafletZoom;
+    layer._map.getZoom = function () {
+        return leafletZoom;
+    };
+    var gl = createGLMap(6, 8);
+
+    leafletZoom = 6; // MapLibre zoom 5, below minZoom
+    layer._transformGL(gl);
+    assert.equal(gl.getCanvas().style.visibility, 'hidden');
+
+    leafletZoom = 7; // MapLibre zoom 6, at minZoom
+    layer._transformGL(gl);
+    assert.equal(gl.getCanvas().style.visibility, '');
+
+    leafletZoom = 9; // MapLibre zoom 8, at maxZoom
+    layer._transformGL(gl);
+    assert.equal(gl.getCanvas().style.visibility, '');
+
+    leafletZoom = 10; // MapLibre zoom 9, above maxZoom
+    layer._transformGL(gl);
+    assert.equal(gl.getCanvas().style.visibility, 'hidden');
 });
 
 function createRemovableLayer(plugin) {

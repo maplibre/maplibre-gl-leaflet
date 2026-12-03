@@ -241,10 +241,15 @@ var MaplibreGL = L.Layer.extend({
 
     _transformGL: function (gl) {
         var center = this._map.getCenter();
+        var zoom = this._map.getZoom() - 1;
         gl.jumpTo({
             center: [center.lng, center.lat],
-            zoom: this._map.getZoom() - 1
+            zoom: zoom
         });
+        // Leaflet can zoom past the GL map's minZoom/maxZoom, where MapLibre itself
+        // would stop zooming, so hide the canvas there (#69).
+        gl.getCanvas().style.visibility =
+            zoom < gl.getMinZoom() || zoom > gl.getMaxZoom() ? 'hidden' : '';
     },
 
     // update the map constantly during a pinch zoom
