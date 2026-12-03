@@ -3,7 +3,7 @@ var fs = require('node:fs');
 var test = require('node:test');
 var vm = require('node:vm');
 
-function loadPlugin() {
+function loadPlugin(maplibregl) {
     var leaflet = {
         Layer: {
             extend: function (definition) {
@@ -11,9 +11,11 @@ function loadPlugin() {
                 Layer.prototype = definition;
                 return Layer;
             }
-        }
+        },
+        DomUtil: { addClass: function () {} },
+        extend: Object.assign
     };
-    var maplibregl = {};
+    maplibregl = maplibregl || {};
     var module = { exports: {} };
     var filename = require.resolve('@maplibre/maplibre-gl-leaflet/leaflet-maplibre-gl');
 
@@ -67,6 +69,25 @@ test('keeps the existing UMD API and updates MapLibre through jumpTo', function 
 
     assert.deepEqual(Array.from(view.center), [7, 46]);
     assert.equal(view.zoom, 8);
+});
+
+test('turns off MapLibre camera handlers for an interactive layer', function () {
+    var glOptions;
+    function GLMap(options) {
+        glOptions = options;
+    }
+    GLMap.prototype = {
+        on: function () {},
+        setTransformConstrain: function () {},
+        jumpTo: function () {},
+        _canvas: {}
+    };
+    var layer = createLayer(loadPlugin({ Map: GLMap }).plugin);
+    layer.options = { interactive: true, attributionControl: false };
+
+    layer._initGL();
+
+    assert.equal(glOptions.interactive, false);
 });
 
 function createRemovableLayer(plugin) {
