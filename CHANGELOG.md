@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 ### Fixed
 
 - `onRemove` no longer throws for a layer whose MapLibre map never initialised (for example when the browser refuses a WebGL context and `new maplibregl.Map()` throws inside `onAdd`). Leaflet registers the layer before `onAdd` runs, so it still asks the half-built layer to remove itself.
+- The layer is now hidden while the Leaflet zoom is outside its `minZoom`/`maxZoom` (MapLibre zoom levels), instead of still drawing there ([#69](https://github.com/maplibre/maplibre-gl-leaflet/issues/69)).
 
 ## 0.1.4 - 2026-08-16
 
