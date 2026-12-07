@@ -3,7 +3,7 @@ var fs = require('node:fs');
 var test = require('node:test');
 var vm = require('node:vm');
 
-function loadPlugin() {
+function loadPlugin(maplibregl) {
     var leaflet = {
         Layer: {
             extend: function (definition) {
@@ -11,9 +11,11 @@ function loadPlugin() {
                 Layer.prototype = definition;
                 return Layer;
             }
-        }
+        },
+        DomUtil: { addClass: function () {} },
+        extend: Object.assign
     };
-    var maplibregl = {};
+    maplibregl = maplibregl || {};
     var module = { exports: {} };
     var filename = require.resolve('@maplibre/maplibre-gl-leaflet/leaflet-maplibre-gl');
 
@@ -107,6 +109,24 @@ test('hides the GL canvas while the Leaflet zoom is outside the GL map zoom rang
     leafletZoom = 10; // MapLibre zoom 9, above maxZoom
     layer._transformGL(gl);
     assert.equal(gl.getCanvas().style.visibility, 'hidden');
+});
+
+test('turns off MapLibre camera handlers for an interactive layer', function () {
+    var glOptions;
+    function GLMap(options) {
+        glOptions = options;
+    }
+    GLMap.prototype = Object.assign(createGLMap(0, 22), {
+        on: function () {},
+        setTransformConstrain: function () {},
+        _canvas: {}
+    });
+    var layer = createLayer(loadPlugin({ Map: GLMap }).plugin);
+    layer.options = { interactive: true, attributionControl: false };
+
+    layer._initGL();
+
+    assert.equal(glOptions.interactive, false);
 });
 
 function createRemovableLayer(plugin) {
