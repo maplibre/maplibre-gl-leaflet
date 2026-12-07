@@ -155,7 +155,10 @@ var MaplibreGL = L.Layer.extend({
             container: this._container,
             center: [center.lng, center.lat],
             zoom: this._map.getZoom() - 1,
-            attributionControl: false
+            attributionControl: false,
+            // Leaflet owns the camera. The layer's `interactive` option only lets
+            // pointer events reach the canvas for MapLibre's map events.
+            interactive: false
         });
 
         this._glMap = new maplibregl.Map(options);
