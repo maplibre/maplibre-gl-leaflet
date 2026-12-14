@@ -86,6 +86,10 @@ var MaplibreGL = L.Layer.extend({
                         return (source && typeof source.attribution === 'string') ? source.attribution.trim() : null;
                     })
                     .filter(Boolean) // Remove null/undefined values
+                    .filter(function (attribution, index, attributions) {
+                        // Deduplicate identical attributions from multiple sources
+                        return attributions.indexOf(attribution) === index;
+                    })
                     .join(', ');
             }
         }
@@ -151,7 +155,10 @@ var MaplibreGL = L.Layer.extend({
             container: this._container,
             center: [center.lng, center.lat],
             zoom: this._map.getZoom() - 1,
-            attributionControl: false
+            attributionControl: false,
+            // Leaflet owns the camera. The layer's `interactive` option only lets
+            // pointer events reach the canvas for MapLibre's map events.
+            interactive: false
         });
 
         this._glMap = new maplibregl.Map(options);
@@ -237,10 +244,15 @@ var MaplibreGL = L.Layer.extend({
 
     _transformGL: function (gl) {
         var center = this._map.getCenter();
+        var zoom = this._map.getZoom() - 1;
         gl.jumpTo({
             center: [center.lng, center.lat],
-            zoom: this._map.getZoom() - 1
+            zoom: zoom
         });
+        // Leaflet can zoom past the GL map's minZoom/maxZoom, where MapLibre itself
+        // would stop zooming, so hide the canvas there (#69).
+        gl.getCanvas().style.visibility =
+            zoom < gl.getMinZoom() || zoom > gl.getMaxZoom() ? 'hidden' : '';
     },
 
     // update the map constantly during a pinch zoom

@@ -3,7 +3,7 @@ var fs = require('node:fs');
 var test = require('node:test');
 var vm = require('node:vm');
 
-function loadPlugin() {
+function loadPlugin(maplibregl) {
     var leaflet = {
         Layer: {
             extend: function (definition) {
@@ -11,9 +11,11 @@ function loadPlugin() {
                 Layer.prototype = definition;
                 return Layer;
             }
-        }
+        },
+        DomUtil: { addClass: function () {} },
+        extend: Object.assign
     };
-    var maplibregl = {};
+    maplibregl = maplibregl || {};
     var module = { exports: {} };
     var filename = require.resolve('@maplibre/maplibre-gl-leaflet/leaflet-maplibre-gl');
 
@@ -57,16 +59,74 @@ test('keeps the existing UMD API and updates MapLibre through jumpTo', function 
 
     var layer = createLayer(loaded.plugin);
     var view;
-    var gl = {
-        jumpTo: function (options) {
-            view = options;
-        }
+    var gl = createGLMap(0, 22);
+    gl.jumpTo = function (options) {
+        view = options;
     };
 
     layer._transformGL(gl);
 
     assert.deepEqual(Array.from(view.center), [7, 46]);
     assert.equal(view.zoom, 8);
+});
+
+function createGLMap(minZoom, maxZoom) {
+    var canvas = { style: {} };
+    return {
+        jumpTo: function () {},
+        getCanvas: function () {
+            return canvas;
+        },
+        getMinZoom: function () {
+            return minZoom;
+        },
+        getMaxZoom: function () {
+            return maxZoom;
+        }
+    };
+}
+
+test('hides the GL canvas while the Leaflet zoom is outside the GL map zoom range', function () {
+    var layer = createLayer(loadPlugin().plugin);
+    var leafletZoom;
+    layer._map.getZoom = function () {
+        return leafletZoom;
+    };
+    var gl = createGLMap(6, 8);
+
+    leafletZoom = 6; // MapLibre zoom 5, below minZoom
+    layer._transformGL(gl);
+    assert.equal(gl.getCanvas().style.visibility, 'hidden');
+
+    leafletZoom = 7; // MapLibre zoom 6, at minZoom
+    layer._transformGL(gl);
+    assert.equal(gl.getCanvas().style.visibility, '');
+
+    leafletZoom = 9; // MapLibre zoom 8, at maxZoom
+    layer._transformGL(gl);
+    assert.equal(gl.getCanvas().style.visibility, '');
+
+    leafletZoom = 10; // MapLibre zoom 9, above maxZoom
+    layer._transformGL(gl);
+    assert.equal(gl.getCanvas().style.visibility, 'hidden');
+});
+
+test('turns off MapLibre camera handlers for an interactive layer', function () {
+    var glOptions;
+    function GLMap(options) {
+        glOptions = options;
+    }
+    GLMap.prototype = Object.assign(createGLMap(0, 22), {
+        on: function () {},
+        setTransformConstrain: function () {},
+        _canvas: {}
+    });
+    var layer = createLayer(loadPlugin({ Map: GLMap }).plugin);
+    layer.options = { interactive: true, attributionControl: false };
+
+    layer._initGL();
+
+    assert.equal(glOptions.interactive, false);
 });
 
 function createRemovableLayer(plugin) {
@@ -212,4 +272,28 @@ test('loads the ESM build with the installed MapLibre GL JS v6 peer', async func
             delete global.navigator;
         }
     }
+});
+
+test('deduplicates identical attributions across style sources', function () {
+    var layer = createLayer(loadPlugin().plugin);
+    layer.options = {};
+    layer._glMap = {
+        getStyle: function () {
+            return { sources: { a: {}, b: {}, c: {}, d: {} } };
+        },
+        getSource: function (id) {
+            var attributions = {
+                a: 'OpenFreeMap © OpenMapTiles Data from OpenStreetMap',
+                b: 'OpenFreeMap © OpenMapTiles Data from OpenStreetMap',
+                c: 'Other attribution',
+                d: null
+            };
+            return { attribution: attributions[id] };
+        }
+    };
+
+    assert.equal(
+        layer.getAttribution(),
+        'OpenFreeMap © OpenMapTiles Data from OpenStreetMap, Other attribution'
+    );
 });
