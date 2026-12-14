@@ -10,7 +10,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 - With `interactive: true`, the mouse wheel no longer zooms the MapLibre map past Leaflet's `minZoom`/`maxZoom`, or at all when `scrollWheelZoom` is `false` ([#97](https://github.com/maplibre/maplibre-gl-leaflet/issues/97)). MapLibre's own camera handlers are now always off; its map events such as `click` still fire.
 - `onRemove` no longer throws for a layer whose MapLibre map never initialised (for example when the browser refuses a WebGL context and `new maplibregl.Map()` throws inside `onAdd`). Leaflet registers the layer before `onAdd` runs, so it still asks the half-built layer to remove itself.
+- A `resize` or zoom `transitionend` frame that runs after the layer was removed no longer throws `Cannot read properties of null (reading 'getZoom')`: the deferred body of `_transitionEnd`, and `_zoomEnd`, now return when the layer has no map ([#67](https://github.com/maplibre/maplibre-gl-leaflet/issues/67)).
 - The layer is now hidden while the Leaflet zoom is outside its `minZoom`/`maxZoom` (MapLibre zoom levels), instead of still drawing there ([#69](https://github.com/maplibre/maplibre-gl-leaflet/issues/69)).
+
 
 ## 0.1.4 - 2026-08-16
 
