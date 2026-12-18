@@ -69,10 +69,10 @@ Before creating the layer, follow MapLibre's [worker setup instructions for your
 The adapter works with both Leaflet 1.9 and Leaflet 2. Leaflet 2's module build has no factory functions and no `L` global, so use `new` with the named export:
 
 ```javascript
-import { Map } from 'leaflet';
+import { LeafletMap } from 'leaflet';
 import { MaplibreGL } from '@maplibre/maplibre-gl-leaflet';
 
-var map = new Map('map').setView([38.912753, -77.032194], 2);
+var map = new LeafletMap('map').setView([38.912753, -77.032194], 2);
 new MaplibreGL({
   style: 'https://demotiles.maplibre.org/style.json'
 }).addTo(map);
