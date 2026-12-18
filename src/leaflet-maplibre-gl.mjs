@@ -315,9 +315,10 @@ class MaplibreGL extends L.Layer {
 
             var zoom = this._map.getZoom();
             var center = this._map.getCenter();
-            var offset = this._map.latLngToContainerPoint(
+            // Leaflet 2 returns fractional pixels here, where Leaflet 1 rounded them
+            var offset = this._roundPoint(this._map.latLngToContainerPoint(
                 this._map.getBounds().getNorthWest()
-            );
+            ));
             this._resizeContainer();
 
             // reset the scale and offset

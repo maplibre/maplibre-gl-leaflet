@@ -278,6 +278,24 @@ test('realigns MapLibre in the frame a resize schedules', function () {
     assert.equal(resizing.views[0].zoom, 8);
 });
 
+test('moves the canvas by whole pixels when Leaflet 2 returns fractional ones', function () {
+    var loaded = loadPlugin();
+    var resizing = createResizingLayer(loaded);
+    var canvasOffset;
+    loaded.leaflet.DomUtil.setTransform = function (el, offset) {
+        canvasOffset = offset;
+    };
+    resizing.layer._map.latLngToContainerPoint = function () {
+        return { x: 10.4, y: 20.6 };
+    };
+
+    resizing.layer._resize();
+    resizing.frames[0]();
+
+    assert.equal(canvasOffset.x, 10);
+    assert.equal(canvasOffset.y, 21);
+});
+
 test('ignores a resize frame that runs after the layer was removed', function () {
     var resizing = createResizingLayer(loadPlugin());
 
