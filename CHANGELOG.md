@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## Unreleased
 
+### Added
+
+- Support for Leaflet 2 ([#85](https://github.com/maplibre/maplibre-gl-leaflet/issues/85)). The same release still works with Leaflet 1.9, including the `maplibreGL()` factory, the `L.MaplibreGL` and `L.maplibreGL` globals, and subclasses made with `L.MaplibreGL.extend()`. `MaplibreGL` is now an ES class, and the `leaflet` peer dependency is `^1.9.3 || ^2.0.0-beta.1`.
+
 ### Fixed
 
 - With `interactive: true`, the mouse wheel no longer zooms the MapLibre map past Leaflet's `minZoom`/`maxZoom`, or at all when `scrollWheelZoom` is `false` ([#97](https://github.com/maplibre/maplibre-gl-leaflet/issues/97)). MapLibre's own camera handlers are now always off; its map events such as `click` still fire.

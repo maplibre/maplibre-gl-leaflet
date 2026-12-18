@@ -42,7 +42,7 @@
   "scripts": {
     "build": "rolldown --config rolldown.config.mjs",
     "prepack": "npm run build",
-    "typecheck": "tsc --project test/tsconfig.json",
+    "typecheck": "tsc --project test/tsconfig.json && tsc --project test/tsconfig.leaflet2.json",
     "test": "npm run build && jshint dist/leaflet-maplibre-gl.js && npm run typecheck && node --test test/compatibility.test.js"
   },
   "repository": {
@@ -63,12 +63,13 @@
   "homepage": "https://github.com/maplibre/maplibre-gl-leaflet",
   "devDependencies": {
     "jshint": "^2.10.1",
+    "leaflet-2": "npm:leaflet@^2.0.0-beta.6",
     "rolldown": "^1.2.4",
     "typescript": "^5.9.3"
   },
   "peerDependencies": {
     "@types/leaflet": "^1.9.0",
-    "leaflet": "^1.9.3",
+    "leaflet": "^1.9.3 || ^2.0.0-beta.1",
     "maplibre-gl": "^2.4.0 || ^3.3.1 || ^4.3.2 || ^5.0.0 || ^6.0.0"
   },
   "types": "leaflet-maplibre-gl.d.ts"
