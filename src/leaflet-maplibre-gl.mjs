@@ -3,27 +3,27 @@ import * as maplibregl from 'maplibre-gl';
 
 var L = LeafletModule.default || LeafletModule;
 
-var MaplibreGL = L.Layer.extend({
-    options: {
-        updateInterval: 32,
-        // How much to extend the overlay view (relative to map size)
-        // e.g. 0.1 would be 10% of map view in each direction
-        padding: 0.1,
-        // whether or not to register the mouse and keyboard
-        // events on the maplibre overlay
-        interactive: false,
-        // set the tilepane as the default pane to draw gl tiles
-        pane: 'tilePane'
-    },
+var isLeaflet1 = L.version.startsWith('1.');
 
-    initialize: function (options) {
-        L.setOptions(this, options);
+// One class for Leaflet 1.9 and 2.0, as described in
+// https://github.com/Leaflet/Leaflet/blob/main/MIGRATION.md#11-support-1x-and-20-from-one-release
+class MaplibreGL extends L.Layer {
+    constructor(options) {
+        // Leaflet 1 calls initialize() (set below) from its constructor with these options
+        super(options);
+        if (!isLeaflet1) {
+            this._init(options);
+        }
+    }
+
+    _init(options) {
+        L.Util.setOptions(this, options);
 
         // setup throttling the update event when panning
         this._throttledUpdate = L.Util.throttle(this._update, this.options.updateInterval, this);
-    },
+    }
 
-    onAdd: function (map) {
+    onAdd(map) {
         if (!this._container) {
             this._initContainer();
         }
@@ -37,13 +37,13 @@ var MaplibreGL = L.Layer.extend({
 
         // work around https://github.com/mapbox/mapbox-gl-leaflet/issues/47
         if (map.options.zoomAnimation) {
-            L.DomEvent.on(map._proxy, L.DomUtil.TRANSITION_END, this._transitionEnd, this);
+            L.DomEvent.on(map._proxy, 'transitionend', this._transitionEnd, this);
         }
-    },
+    }
 
-    onRemove: function (map) {
+    onRemove(map) {
         if (this._map._proxy && this._map.options.zoomAnimation) {
-            L.DomEvent.off(this._map._proxy, L.DomUtil.TRANSITION_END, this._transitionEnd, this);
+            L.DomEvent.off(this._map._proxy, 'transitionend', this._transitionEnd, this);
         }
         var paneName = this.getPaneName();
         map.getPane(paneName).removeChild(this._container);
@@ -55,9 +55,9 @@ var MaplibreGL = L.Layer.extend({
             this._glMap.remove();
         }
         this._glMap = null;
-    },
+    }
 
-    getEvents: function () {
+    getEvents() {
         return {
             move: this._throttledUpdate, // sensibly throttle updating while panning
             zoomanim: this._animateZoom, // applies the zoom animation to the <canvas>
@@ -66,10 +66,10 @@ var MaplibreGL = L.Layer.extend({
             zoomend: this._zoomEnd,
             resize: this._resize
         };
-    },
+    }
 
     // https://leafletjs.com/reference.html#layer-getattribution
-    getAttribution: function () {
+    getAttribution() {
         // Return custom attribution if specified in options
         if (this.options.attributionControl) {
             return this.options.attributionControl.customAttribution;
@@ -95,43 +95,43 @@ var MaplibreGL = L.Layer.extend({
         }
 
         return '';
-    },
+    }
 
-    getMaplibreMap: function () {
+    getMaplibreMap() {
         return this._glMap;
-    },
+    }
 
-    getCanvas: function () {
+    getCanvas() {
         return this._glMap.getCanvas();
-    },
+    }
 
-    getSize: function () {
+    getSize() {
         return this._map.getSize().multiplyBy(1 + this.options.padding * 2);
-    },
+    }
 
-    getBounds: function () {
+    getBounds() {
         var halfSize = this.getSize().multiplyBy(0.5);
         var center = this._map.latLngToContainerPoint(this._map.getCenter());
-        return L.latLngBounds(
+        return new L.LatLngBounds(
             this._map.containerPointToLatLng(center.subtract(halfSize)),
             this._map.containerPointToLatLng(center.add(halfSize))
         );
-    },
+    }
 
-    getContainer: function () {
+    getContainer() {
         return this._container;
-    },
+    }
 
     // returns the pane name set in options if it is a valid pane, defaults to tilePane
-    getPaneName: function () {
+    getPaneName() {
         return this._map.getPane(this.options.pane) ? this.options.pane : 'tilePane';
-    },
+    }
 
-    _roundPoint: function (p) {
+    _roundPoint(p) {
         return { x: Math.round(p.x), y: Math.round(p.y) };
-    },
+    }
 
-    _initContainer: function () {
+    _initContainer() {
         var container = this._container = L.DomUtil.create('div', 'leaflet-gl-layer');
         this._resizeContainer();
 
@@ -140,18 +140,18 @@ var MaplibreGL = L.Layer.extend({
         var topLeft = this._map.containerPointToLayerPoint([0, 0]).subtract(offset);
 
         L.DomUtil.setPosition(container, this._roundPoint(topLeft));
-    },
+    }
 
-    _resizeContainer: function () {
+    _resizeContainer() {
         var size = this.getSize();
         this._container.style.width = size.x + 'px';
         this._container.style.height = size.y + 'px';
-    },
+    }
 
-    _initGL: function () {
+    _initGL() {
         var center = this._map.getCenter();
 
-        var options = L.extend({}, this.options, {
+        var options = Object.assign({}, this.options, {
             container: this._container,
             center: [center.lng, center.lat],
             zoom: this._map.getZoom() - 1,
@@ -210,18 +210,19 @@ var MaplibreGL = L.Layer.extend({
 
         // treat child <canvas> element like leaflet.ImageOverlay
         var canvas = this._glMap._actualCanvas;
-        L.DomUtil.addClass(canvas, 'leaflet-image-layer');
-        L.DomUtil.addClass(canvas, 'leaflet-zoom-animated');
+        canvas.classList.add('leaflet-image-layer');
+        canvas.classList.add('leaflet-zoom-animated');
 
         if (this.options.interactive) {
-            L.DomUtil.addClass(canvas, 'leaflet-interactive');
+            canvas.classList.add('leaflet-interactive');
         }
         if (this.options.className) {
-            L.DomUtil.addClass(canvas, this.options.className);
+            // className can hold several space-separated classes
+            canvas.classList.add(...L.Util.splitWords(this.options.className));
         }
-    },
+    }
 
-    _update: function (e) {
+    _update(e) {
         if (!this._map) {
             return;
         }
@@ -240,9 +241,9 @@ var MaplibreGL = L.Layer.extend({
         L.DomUtil.setPosition(container, this._roundPoint(topLeft));
 
         this._transformGL(gl);
-    },
+    }
 
-    _transformGL: function (gl) {
+    _transformGL(gl) {
         var center = this._map.getCenter();
         var zoom = this._map.getZoom() - 1;
         gl.jumpTo({
@@ -253,19 +254,19 @@ var MaplibreGL = L.Layer.extend({
         // would stop zooming, so hide the canvas there (#69).
         gl.getCanvas().style.visibility =
             zoom < gl.getMinZoom() || zoom > gl.getMaxZoom() ? 'hidden' : '';
-    },
+    }
 
     // update the map constantly during a pinch zoom
-    _pinchZoom: function (e) {
+    _pinchZoom(e) {
         this._glMap.jumpTo({
             zoom: this._map.getZoom() - 1,
             center: this._map.getCenter()
         });
-    },
+    }
 
     // borrowed from leaflet.ImageOverlay
     // https://github.com/Leaflet/Leaflet/blob/master/src/layer/ImageOverlay.js#L139-L144
-    _animateZoom: function (e) {
+    _animateZoom(e) {
         var scale = this._map.getZoomScale(e.zoom);
         var padding = this._map.getSize().multiplyBy(this.options.padding * scale);
         var viewHalf = this.getSize()._divideBy(2);
@@ -283,13 +284,13 @@ var MaplibreGL = L.Layer.extend({
             offset.subtract(this._offset),
             scale
         );
-    },
+    }
 
-    _zoomStart: function (e) {
+    _zoomStart(e) {
         this._zooming = true;
-    },
+    }
 
-    _zoomEnd: function () {
+    _zoomEnd() {
         // Same guard as _update: a removed layer has no map to align.
         if (!this._map || !this._glMap) { return; }
 
@@ -305,39 +306,66 @@ var MaplibreGL = L.Layer.extend({
         this._zooming = false;
 
         this._update();
-    },
+    }
 
-    _transitionEnd: function (e) {
-        L.Util.requestAnimFrame(function () {
+    _transitionEnd(e) {
+        requestAnimationFrame(function () {
             // The layer can be removed between the event and this frame, which leaves _map and _glMap null.
             if (!this._map || !this._glMap) { return; }
 
             var zoom = this._map.getZoom();
             var center = this._map.getCenter();
-            var offset = this._map.latLngToContainerPoint(
+            // Leaflet 2 returns fractional pixels here, where Leaflet 1 rounded them
+            var offset = this._roundPoint(this._map.latLngToContainerPoint(
                 this._map.getBounds().getNorthWest()
-            );
+            ));
             this._resizeContainer();
 
             // reset the scale and offset
             L.DomUtil.setTransform(this._glMap._actualCanvas, offset, 1);
 
             // enable panning once the gl map is ready again
-            this._glMap.once('moveend', L.Util.bind(function () {
+            this._glMap.once('moveend', function () {
                 this._zoomEnd();
-            }, this));
+            }.bind(this));
 
             // update the map position
             this._glMap.jumpTo({
                 center: center,
                 zoom: zoom - 1
             });
-        }, this);
-    },
+        }.bind(this));
+    }
 
-    _resize: function (e) {
+    _resize(e) {
         this._transitionEnd(e);
     }
+}
+
+if (isLeaflet1) {
+    // Leaflet 1 keeps defaults on the prototype, and without a copy of its own,
+    // mergeOptions would change the defaults of every L.Layer
+    MaplibreGL.prototype.options = Object.create(L.Layer.prototype.options);
+
+    // Subclasses made with Leaflet 1 extend() call initialize() instead of the constructor
+    MaplibreGL.prototype.initialize = MaplibreGL.prototype._init;
+
+    // Leaflet 1 extend() copies only the parent's own statics, so subclasses would lose these
+    ['extend', 'include', 'mergeOptions', 'addInitHook'].forEach(function (key) {
+        MaplibreGL[key] = L.Layer[key];
+    });
+}
+
+MaplibreGL.mergeOptions({
+    updateInterval: 32,
+    // How much to extend the overlay view (relative to map size)
+    // e.g. 0.1 would be 10% of map view in each direction
+    padding: 0.1,
+    // whether or not to register the mouse and keyboard
+    // events on the maplibre overlay
+    interactive: false,
+    // set the tilepane as the default pane to draw gl tiles
+    pane: 'tilePane'
 });
 
 var maplibreGL = function (options) {

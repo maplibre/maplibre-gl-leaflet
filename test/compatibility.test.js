@@ -3,23 +3,38 @@ var fs = require('node:fs');
 var test = require('node:test');
 var vm = require('node:vm');
 
-function loadPlugin(maplibregl) {
-    var leaflet = {
-        Layer: {
-            extend: function (definition) {
-                function Layer() {}
-                Layer.prototype = definition;
-                return Layer;
+// A fresh Leaflet 1 for each plugin, so that changes one test makes to it don't reach the others
+function loadLeaflet1() {
+    var module = { exports: {} };
+    var context = {
+        exports: module.exports,
+        module: module,
+        // Leaflet 1 reads these browser globals while it loads
+        devicePixelRatio: 1,
+        navigator: { userAgent: '', platform: '' },
+        document: {
+            documentElement: { style: {} },
+            createElement: function () {
+                return {};
             }
-        },
-        DomUtil: { addClass: function () {} },
-        extend: Object.assign
+        }
     };
+    context.window = context;
+    vm.runInNewContext(fs.readFileSync(require.resolve('leaflet'), 'utf8'), context);
+    return module.exports;
+}
+
+// The leaflet-2 dev dependency is an npm alias of leaflet@2
+function loadLeaflet2() {
+    return import('leaflet-2');
+}
+
+function loadPlugin(maplibregl, leaflet) {
+    leaflet = leaflet || loadLeaflet1();
     maplibregl = maplibregl || {};
     var module = { exports: {} };
     var filename = require.resolve('@maplibre/maplibre-gl-leaflet/leaflet-maplibre-gl');
-
-    vm.runInNewContext(fs.readFileSync(filename, 'utf8'), {
+    var context = {
         exports: module.exports,
         module: module,
         require: function (name) {
@@ -29,13 +44,62 @@ function loadPlugin(maplibregl) {
             assert.equal(name, 'maplibre-gl');
             return maplibregl;
         }
-    });
+    };
+
+    vm.runInNewContext(fs.readFileSync(filename, 'utf8'), context);
 
     return {
         leaflet: leaflet,
-        plugin: module.exports
+        plugin: module.exports,
+        context: context
     };
 }
+
+[
+    { name: 'Leaflet 1', load: loadLeaflet1 },
+    { name: 'Leaflet 2', load: loadLeaflet2 }
+].forEach(function (leafletVersion) {
+    test('creates a layer with the default and given options on ' + leafletVersion.name, async function () {
+        var plugin = loadPlugin(null, await leafletVersion.load()).plugin;
+
+        var layer = new plugin.MaplibreGL({ padding: 0.2 });
+
+        assert.equal(layer.options.padding, 0.2);
+        assert.equal(layer.options.updateInterval, 32);
+        assert.equal(layer.options.pane, 'tilePane');
+        assert.equal(typeof layer._throttledUpdate, 'function');
+    });
+
+    test('keeps the L.Layer defaults unchanged on ' + leafletVersion.name, async function () {
+        var leaflet = await leafletVersion.load();
+        loadPlugin(null, leaflet);
+
+        // Leaflet 2 keeps class defaults in defaultOptions, Leaflet 1 on the prototype
+        var layerDefaults = leaflet.Layer.defaultOptions || leaflet.Layer.prototype.options;
+        assert.equal(layerDefaults.pane, 'overlayPane');
+        assert.equal(layerDefaults.padding, undefined);
+    });
+});
+
+test('supports subclasses made with Leaflet 1 extend()', function () {
+    var plugin = loadPlugin().plugin;
+    var Subclass = plugin.MaplibreGL.extend({
+        options: { padding: 0.3 },
+        initialize: function (options) {
+            plugin.MaplibreGL.prototype.initialize.call(this, options);
+            this.initialized = true;
+        }
+    });
+
+    var layer = new Subclass({ updateInterval: 64 });
+
+    assert.ok(layer instanceof plugin.MaplibreGL);
+    assert.ok(layer.initialized);
+    assert.equal(layer.options.padding, 0.3);
+    assert.equal(layer.options.updateInterval, 64);
+    assert.equal(layer.options.pane, 'tilePane');
+    assert.equal(typeof layer._throttledUpdate, 'function');
+});
 
 function createLayer(plugin) {
     var layer = Object.create(plugin.MaplibreGL.prototype);
@@ -119,7 +183,7 @@ test('turns off MapLibre camera handlers for an interactive layer', function () 
     GLMap.prototype = Object.assign(createGLMap(0, 22), {
         on: function () {},
         setTransformConstrain: function () {},
-        _canvas: {}
+        _canvas: { classList: { add: function () {} } }
     });
     var layer = createLayer(loadPlugin({ Map: GLMap }).plugin);
     layer.options = { interactive: true, attributionControl: false };
@@ -181,10 +245,7 @@ function createResizingLayer(loaded) {
         subtract: function () { return point; },
         multiplyBy: function () { return point; }
     };
-    loaded.leaflet.Util = {
-        bind: function (fn, context) { return fn.bind(context); },
-        requestAnimFrame: function (fn, context) { frames.push(fn.bind(context)); }
-    };
+    loaded.context.requestAnimationFrame = function (fn) { frames.push(fn); };
     loaded.leaflet.DomUtil = { setTransform: function () {} };
 
     var layer = Object.create(loaded.plugin.MaplibreGL.prototype);
@@ -215,6 +276,24 @@ test('realigns MapLibre in the frame a resize schedules', function () {
 
     assert.equal(resizing.views.length, 1);
     assert.equal(resizing.views[0].zoom, 8);
+});
+
+test('moves the canvas by whole pixels when Leaflet 2 returns fractional ones', function () {
+    var loaded = loadPlugin();
+    var resizing = createResizingLayer(loaded);
+    var canvasOffset;
+    loaded.leaflet.DomUtil.setTransform = function (el, offset) {
+        canvasOffset = offset;
+    };
+    resizing.layer._map.latLngToContainerPoint = function () {
+        return { x: 10.4, y: 20.6 };
+    };
+
+    resizing.layer._resize();
+    resizing.frames[0]();
+
+    assert.equal(canvasOffset.x, 10);
+    assert.equal(canvasOffset.y, 21);
 });
 
 test('ignores a resize frame that runs after the layer was removed', function () {
