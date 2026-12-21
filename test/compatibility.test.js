@@ -297,3 +297,258 @@ test('deduplicates identical attributions across style sources', function () {
         'OpenFreeMap © OpenMapTiles Data from OpenStreetMap, Other attribution'
     );
 });
+
+test('getAttribution reads attribution from style.sources, trims, ignores invalid values, and dedupes', function () {
+    var layer = createLayer(loadPlugin().plugin);
+    var sourceReads = 0;
+    layer.options = {};
+    layer._glMap = {
+        getStyle: function () {
+            return {
+                sources: {
+                    a: { attribution: ' OpenFreeMap © OpenMapTiles Data from OpenStreetMap ' },
+                    b: { attribution: 'OpenFreeMap © OpenMapTiles Data from OpenStreetMap' },
+                    c: { attribution: 'Other attribution' },
+                    d: { attribution: null },
+                    e: { attribution: 42 },
+                    f: { attribution: '' }
+                }
+            };
+        },
+        getSource: function () {
+            sourceReads += 1;
+            return { attribution: 'should not be used' };
+        }
+    };
+
+    assert.equal(
+        layer.getAttribution(),
+        'OpenFreeMap © OpenMapTiles Data from OpenStreetMap, Other attribution'
+    );
+    assert.equal(sourceReads, 0);
+});
+
+function createAttributionLayer(options) {
+    options = options || {};
+    var handlers = {};
+    var style = options.style || { sources: {} };
+    var sources = options.sources || {};
+    function GLMap() {
+        this._canvas = {};
+    }
+    GLMap.prototype = Object.assign(createGLMap(0, 22), {
+        on: function (name, fn) {
+            handlers[name] = handlers[name] || [];
+            handlers[name].push(fn);
+        },
+        once: function () {},
+        setTransformConstrain: function () {},
+        getStyle: function () {
+            return style;
+        },
+        getSource: function (id) {
+            return sources[id];
+        }
+    });
+
+    var loaded = loadPlugin({ Map: GLMap });
+    var layer = createLayer(loaded.plugin);
+    layer.options = options.layerOptions || {};
+    layer._map = {
+        getCenter: function () { return { lng: 7, lat: 46 }; },
+        getZoom: function () { return 9; },
+        attributionControl: options.attributionControl || null
+    };
+    layer._container = { style: {} };
+    layer._initGL();
+
+    return {
+        layer: layer,
+        setStyle: function (nextStyle) { style = nextStyle; },
+        setSource: function (id, source) { sources[id] = source; },
+        fire: function (name, event) {
+            (handlers[name] || []).forEach(function (fn) { fn(event); });
+        }
+    };
+}
+
+test('styledata updates attribution A -> B: old removed, new added', function () {
+    var calls = [];
+    var fixture = createAttributionLayer({
+        style: { sources: { a: { attribution: 'A' } } },
+        attributionControl: {
+            addAttribution: function (value) { calls.push(['add', value]); },
+            removeAttribution: function (value) { calls.push(['remove', value]); }
+        }
+    });
+
+    fixture.fire('styledata');
+    assert.deepEqual(calls, []);
+
+    fixture.setStyle({ sources: { a: { attribution: 'B' } } });
+    fixture.fire('styledata');
+
+    assert.deepEqual(calls, [['remove', 'A'], ['add', 'B']]);
+});
+
+test('unchanged attribution emits no duplicate add/remove', function () {
+    var calls = [];
+    var fixture = createAttributionLayer({
+        style: { sources: { a: { attribution: 'Same' } } },
+        attributionControl: {
+            addAttribution: function (value) { calls.push(['add', value]); },
+            removeAttribution: function (value) { calls.push(['remove', value]); }
+        }
+    });
+
+    fixture.fire('styledata');
+    fixture.fire('styledata');
+    fixture.setStyle({ sources: { b: { attribution: 'Same' } } });
+    fixture.fire('styledata');
+
+    assert.deepEqual(calls, []);
+});
+
+test('attribution becomes empty: old removed, nothing added', function () {
+    var calls = [];
+    var fixture = createAttributionLayer({
+        style: { sources: { a: { attribution: 'A' } } },
+        attributionControl: {
+            addAttribution: function (value) { calls.push(['add', value]); },
+            removeAttribution: function (value) { calls.push(['remove', value]); }
+        }
+    });
+
+    fixture.setStyle({ sources: { a: { attribution: '' } } });
+    fixture.fire('styledata');
+
+    assert.deepEqual(calls, [['remove', 'A']]);
+});
+
+test('initial custom/inline attribution already present is not duplicated on first styledata (#84)', function () {
+    var calls = [];
+    var fixture = createAttributionLayer({
+        style: { sources: { a: { attribution: 'Ignored when custom' } } },
+        layerOptions: { attributionControl: { customAttribution: 'Custom' } },
+        attributionControl: {
+            addAttribution: function (value) { calls.push(['add', value]); },
+            removeAttribution: function (value) { calls.push(['remove', value]); }
+        }
+    });
+
+    fixture.fire('styledata');
+    fixture.fire('styledata');
+
+    assert.deepEqual(calls, []);
+});
+
+test('missing attribution control or _glMap does not throw or mutate attribution', function () {
+    var loaded = loadPlugin().plugin;
+    var layer = createLayer(loaded);
+    layer.options = {};
+    layer._glMap = null;
+    assert.doesNotThrow(function () {
+        assert.equal(layer.getAttribution(), '');
+    });
+
+    var calls = [];
+    var fixture = createAttributionLayer({
+        style: { sources: { a: { attribution: 'A' } } },
+        attributionControl: null
+    });
+    assert.doesNotThrow(function () {
+        fixture.fire('styledata');
+    });
+    assert.deepEqual(calls, []);
+
+    var calls2 = [];
+    var fixture2 = createAttributionLayer({
+        style: { sources: { a: { attribution: 'A' } } },
+        attributionControl: {
+            addAttribution: function (value) { calls2.push(['add', value]); },
+            removeAttribution: function (value) { calls2.push(['remove', value]); }
+        }
+    });
+    fixture2.layer._map.attributionControl = null;
+    fixture2.setStyle({ sources: { a: { attribution: 'B' } } });
+    assert.doesNotThrow(function () {
+        fixture2.fire('styledata');
+    });
+    assert.deepEqual(calls2, []);
+});
+
+test('multiple style/source attribution changes update cleanly', function () {
+    var calls = [];
+    var fixture = createAttributionLayer({
+        style: { sources: { a: { attribution: 'A' } } },
+        attributionControl: {
+            addAttribution: function (value) { calls.push(['add', value]); },
+            removeAttribution: function (value) { calls.push(['remove', value]); }
+        }
+    });
+
+    fixture.setStyle({ sources: { a: { attribution: 'A' }, b: { attribution: 'B' } } });
+    fixture.fire('styledata');
+    fixture.setStyle({ sources: { b: { attribution: 'B2' }, c: { attribution: 'B2' } } });
+    fixture.fire('styledata');
+    fixture.setStyle({ sources: {} });
+    fixture.fire('styledata');
+    fixture.setStyle({ sources: { z: { attribution: 'Z' } } });
+    fixture.fire('styledata');
+
+    assert.deepEqual(calls, [
+        ['remove', 'A'], ['add', 'A, B'],
+        ['remove', 'A, B'], ['add', 'B2'],
+        ['remove', 'B2'],
+        ['add', 'Z']
+    ]);
+});
+
+test('sourcedata metadata picks up TileJSON attribution when style source has no inline attribution', function () {
+    var calls = [];
+    var fixture = createAttributionLayer({
+        style: { sources: { osm: { type: 'raster' } } },
+        sources: { osm: {} },
+        attributionControl: {
+            addAttribution: function (value) { calls.push(['add', value]); },
+            removeAttribution: function (value) { calls.push(['remove', value]); }
+        }
+    });
+
+    fixture.fire('styledata');
+    assert.deepEqual(calls, []);
+
+    fixture.setSource('osm', { attribution: 'OpenStreetMap contributors' });
+    fixture.fire('sourcedata', { sourceDataType: 'metadata' });
+
+    assert.deepEqual(calls, [['add', 'OpenStreetMap contributors']]);
+});
+
+test('metadata sourcedata updates changed attribution and ignores non-metadata noise', function () {
+    var calls = [];
+    var fixture = createAttributionLayer({
+        style: { sources: { osm: { type: 'raster' } } },
+        sources: { osm: { attribution: 'OpenStreetMap contributors' } },
+        attributionControl: {
+            addAttribution: function (value) { calls.push(['add', value]); },
+            removeAttribution: function (value) { calls.push(['remove', value]); }
+        }
+    });
+
+    fixture.fire('sourcedata', { sourceDataType: 'metadata' });
+    assert.deepEqual(calls, []);
+
+    fixture.setSource('osm', { attribution: 'CARTO, OpenStreetMap contributors' });
+    fixture.fire('sourcedata', { sourceDataType: 'metadata' });
+    assert.deepEqual(calls, [
+        ['remove', 'OpenStreetMap contributors'],
+        ['add', 'CARTO, OpenStreetMap contributors']
+    ]);
+
+    fixture.fire('sourcedata', { sourceDataType: 'content' });
+    fixture.fire('sourcedata', { sourceDataType: 'visibility' });
+    assert.deepEqual(calls, [
+        ['remove', 'OpenStreetMap contributors'],
+        ['add', 'CARTO, OpenStreetMap contributors']
+    ]);
+});
